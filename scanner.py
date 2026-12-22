@@ -1,4 +1,4 @@
-"""Check managed servers for unexpected open TCP ports."""
+"""Check managed servers for unexpected or missing open TCP ports."""
 
 import argparse
 import ipaddress
@@ -50,11 +50,12 @@ def validate(config, servers):
         addresses = server.get("recipients")
         if not isinstance(addresses, list) or not addresses or not all(map(valid_email, addresses)):
             raise ValueError(f"scan.json: missing or invalid recipients list for {host}")
-        ports = server["allowed_ports"]
-        if not isinstance(ports, list) or any(
-            type(p) is not int or not 1 <= p <= 65535 for p in ports
-        ):
-            raise ValueError(f"{host}: allowed_ports must be a list of integers from 1 to 65535")
+        for key in ("allowed_ports", "required_ports"):
+            ports = server.get(key, [] if key == "required_ports" else None)
+            if not isinstance(ports, list) or any(
+                type(p) is not int or not 1 <= p <= 65535 for p in ports
+            ):
+                raise ValueError(f"{host}: {key} must be a list of integers from 1 to 65535")
 
     smtp = config["smtp"]
     if smtp["security"] not in ("starttls", "ssl"):
@@ -96,13 +97,18 @@ def scan(host, timeout):
     return open_ports(result.stdout)
 
 
+def format_ports(ports):
+    return ", ".join(map(str, sorted(ports))) or "None"
+
+
 def build_message(sender, server, title, detail):
     host = server["host"]
-    allowed = ", ".join(map(str, sorted(server["allowed_ports"]))) or "None"
+    required = set(server.get("required_ports", []))
     rows = [
         ("Server", host),
         ("Scan time", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")),
-        ("Allowed TCP ports", allowed),
+        ("Allowed TCP ports", format_ports(set(server["allowed_ports"]) | required)),
+        ("Required TCP ports", format_ports(required)),
         (title, detail),
     ]
     message = EmailMessage()
@@ -150,6 +156,25 @@ def send(config, server, title, detail):
             raise ValueError("SMTP server rejected these addresses: " + ", ".join(refused))
 
 
+def port_alert(server, observed):
+    required = set(server.get("required_ports", []))
+    allowed = set(server["allowed_ports"]) | required
+    issues = []
+    unexpected = observed - allowed
+    if unexpected:
+        issues.append(("Unexpected open TCP ports", format_ports(unexpected)))
+    missing = required - observed
+    if missing:
+        issues.append(("Required TCP ports not detected as open", format_ports(missing)))
+    if not issues:
+        return None
+    if len(issues) == 1:
+        return issues[0]
+    return "Unexpected and missing TCP ports", "; ".join(
+        f"{label}: {ports}" for label, ports in issues
+    )
+
+
 def main(dry_run=False):
     config = read_json("config.json")
     servers = read_json("scan.json")["servers"]
@@ -160,16 +185,16 @@ def main(dry_run=False):
         host = server["host"]
         print(f"Scanning {host}...", flush=True)
         try:
-            unexpected = scan(host, config["scan_timeout_seconds"]) - set(server["allowed_ports"])
+            observed = scan(host, config["scan_timeout_seconds"])
         except (OSError, ValueError, ET.ParseError, subprocess.TimeoutExpired, KeyError) as exc:
             failed = True
             title, detail = "Scan failed", str(exc)
         else:
-            if not unexpected:
-                print(f"{host}: no unexpected open TCP ports detected")
+            alert = port_alert(server, observed)
+            if alert is None:
+                print(f"{host}: no TCP port alerts")
                 continue
-            title = "Unexpected open TCP ports"
-            detail = ", ".join(map(str, sorted(unexpected)))
+            title, detail = alert
         print(f"{host}: {title}: {detail}")
         has_alerts = True
         if not dry_run:

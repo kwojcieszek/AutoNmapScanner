@@ -1,19 +1,25 @@
 # TCP port monitor
 
-The monitor checks TCP ports 1–65535 on each configured server. If it finds an unexpected open port or a scan fails, it emails only the recipients assigned to that server. Each run sends a new alert if the issue persists.
+The monitor checks TCP ports 1–65535 on each configured server. Unexpected open ports, missing required ports and scan failures trigger email alerts to the recipients assigned to that server. Each run sends a new alert if the issue persists.
 
 ## Setup
 
 Install Python 3.10 or later and make sure `nmap` is on your PATH. The script uses only the Python standard library and reads both JSON files from its own directory.
 
-Copy `scan.sample.json` to `scan.json` and list in it the servers you are authorized to scan. Each server needs at least one email address in `recipients`. Recipients of the same alert can see each other's addresses. An empty `allowed_ports` list triggers an alert for any open TCP port.
+Copy `scan.sample.json` to `scan.json` and list in it the servers you are authorized to scan. Each server needs at least one email address in `recipients`. Recipients of the same alert can see each other's addresses.
+
+- `allowed_ports` lists ports that may be open. Use `[]` if there are no optional ports.
+- `required_ports` lists ports that must be open. They are automatically allowed. This list defaults to `[]`.
+
+An open port outside both lists triggers an alert. If a port appears in both lists, it is required.
 
 ```json
 {
   "servers": [
     {
       "host": "web.example.org",
-      "allowed_ports": [80, 443],
+      "allowed_ports": [80],
+      "required_ports": [443],
       "recipients": ["web@example.org", "admin@example.org"]
     },
     {
@@ -44,14 +50,16 @@ $env:NMAP_SMTP_PASSWORD = (Get-Credential -UserName 'monitor@example.com' -Messa
 python scanner.py
 ```
 
-Only ports reported as `open` trigger port alerts. Filtered ports do not trigger alerts. A firewall or an unreachable host can hide services from the scanner.
+In the example, port 80 is optional on the web server. If port 443 is missing and port 22 is open, the monitor reports both issues in one email.
+
+Closed and filtered ports count as missing after a successful scan. A firewall or an unreachable host can hide a running service. A failed scan generates a scan error only.
 
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | No unexpected open ports detected |
-| 1 | Unexpected open ports detected |
+| 0 | No port alerts |
+| 1 | Unexpected or missing TCP ports detected |
 | 2 | Configuration, scan or email delivery error |
 
 Run the offline tests with `python -m unittest`.

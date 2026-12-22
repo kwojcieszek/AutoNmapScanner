@@ -2,7 +2,8 @@
   "servers": [
     {
       "host": "127.0.0.1",
-      "allowed_ports": [80, 443],
+      "allowed_ports": [80],
+      "required_ports": [443],
       "recipients": ["admin@example.com"]
     }
   ]
