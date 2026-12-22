@@ -4,7 +4,7 @@ The monitor checks TCP ports 1–65535 on each configured server. Unexpected ope
 
 ## Setup
 
-Install Python 3.10 or later and make sure `nmap` is on your PATH. The script uses only the Python standard library and reads both JSON files from its own directory.
+Install Python 3.10 or later and make sure `nmap` is on your PATH. The script uses only the Python standard library.
 
 Copy `scan.sample.json` to `scan.json` and list in it the servers you are authorized to scan. Each server needs at least one email address in `recipients`. Recipients of the same alert can see each other's addresses.
 
@@ -37,17 +37,19 @@ Copy `config.sample.json` to `config.json` and set in it the SMTP host, port, se
 
 ## Run in PowerShell
 
-From the project directory, run a real scan with email disabled.
+Use `--config` for SMTP and timeout settings and `--scan` for the server list. Both accept absolute paths or paths relative to the current working directory. If you omit either option, the script reads the corresponding file (`config.json` or `scan.json`) from its own directory.
+
+Run a real scan with email disabled.
 
 ```powershell
-python scanner.py --dry-run
+python scanner.py --config ".\config.json" --scan ".\scan.json" --dry-run
 ```
 
 To enable alerts, enter your SMTP password for the current session and run the monitor. Replace the example username with your SMTP username. Skip the first command if authentication is disabled.
 
 ```powershell
 $env:NMAP_SMTP_PASSWORD = (Get-Credential -UserName 'monitor@example.com' -Message 'SMTP password').GetNetworkCredential().Password
-python scanner.py
+python scanner.py --config ".\config.json" --scan ".\scan.json"
 ```
 
 In the example, port 80 is optional on the web server. If port 443 is missing and port 22 is open, the monitor reports both issues in one email.

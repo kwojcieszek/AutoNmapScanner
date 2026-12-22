@@ -19,9 +19,12 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 
 
-def read_json(name):
-    with (BASE / name).open(encoding="utf-8-sig") as file:
-        return json.load(file)
+def read_json(path):
+    with Path(path).open(encoding="utf-8-sig") as file:
+        try:
+            return json.load(file)
+        except ValueError as exc:
+            raise ValueError(f"{path}: {exc}") from exc
 
 
 def valid_email(addr):
@@ -30,7 +33,7 @@ def valid_email(addr):
 
 def validate(config, servers):
     if not isinstance(servers, list) or not servers:
-        raise ValueError("scan.json must contain a nonempty servers list")
+        raise ValueError("Server configuration must contain a nonempty servers list")
     seen = set()
     for server in servers:
         host = server["host"]
@@ -49,7 +52,7 @@ def validate(config, servers):
         seen.add(host.lower())
         addresses = server.get("recipients")
         if not isinstance(addresses, list) or not addresses or not all(map(valid_email, addresses)):
-            raise ValueError(f"scan.json: missing or invalid recipients list for {host}")
+            raise ValueError(f"Missing or invalid recipients list for {host}")
         for key in ("allowed_ports", "required_ports"):
             ports = server.get(key, [] if key == "required_ports" else None)
             if not isinstance(ports, list) or any(
@@ -175,9 +178,9 @@ def port_alert(server, observed):
     )
 
 
-def main(dry_run=False):
-    config = read_json("config.json")
-    servers = read_json("scan.json")["servers"]
+def main(dry_run=False, config_path=BASE / "config.json", scan_path=BASE / "scan.json"):
+    config = read_json(config_path)
+    servers = read_json(scan_path)["servers"]
     validate(config, servers)
     has_alerts = False
     failed = False
@@ -207,11 +210,20 @@ def main(dry_run=False):
     return 2 if failed else int(has_alerts)
 
 
-if __name__ == "__main__":
+def cli(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=BASE / "config.json", metavar="FILE",
+                        help="SMTP and timeout settings (default: config.json beside the script)")
+    parser.add_argument("--scan", type=Path, default=BASE / "scan.json", metavar="FILE",
+                        help="Server list (default: scan.json beside the script)")
     parser.add_argument("--dry-run", action="store_true", help="Run the scan without sending email")
+    args = parser.parse_args(argv)
     try:
-        sys.exit(main(parser.parse_args().dry_run))
+        return main(args.dry_run, args.config, args.scan)
     except (OSError, ValueError, TypeError, KeyError, smtplib.SMTPException) as error:
         print(f"Configuration or email delivery error: {error}", file=sys.stderr)
-        sys.exit(2)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(cli())

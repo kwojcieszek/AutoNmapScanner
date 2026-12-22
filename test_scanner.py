@@ -39,10 +39,27 @@ class PortAlertTests(unittest.TestCase):
     @patch("scanner.scan", return_value={80, 22})
     def test_single_email_for_both_issues(self, scan, send):
         self.server["required_ports"] = [443]
-        config = scanner.read_json("config.sample.json")
+        config = scanner.read_json(scanner.BASE / "config.sample.json")
         with patch("scanner.read_json", side_effect=[config, {"servers": [self.server]}]):
             self.assertEqual(scanner.main(), 1)
         send.assert_called_once()
         detail = send.call_args.args[-1]
         self.assertIn("Unexpected open TCP ports: 22", detail)
         self.assertIn("not detected as open: 443", detail)
+
+
+class CliTests(unittest.TestCase):
+    @patch("scanner.main", return_value=0)
+    def test_default_paths(self, run):
+        self.assertEqual(scanner.cli([]), 0)
+        run.assert_called_once_with(False, scanner.BASE / "config.json", scanner.BASE / "scan.json")
+
+    @patch("scanner.send")
+    @patch("scanner.scan", return_value=set())
+    def test_custom_paths_and_dry_run(self, scan, send):
+        config = scanner.BASE / "config.sample.json"
+        servers = scanner.BASE / "scan.sample.json"
+        result = scanner.cli(["--config", str(config), "--scan", str(servers), "--dry-run"])
+        self.assertEqual(result, 1)
+        scan.assert_called_once_with("127.0.0.1", scanner.read_json(config)["scan_timeout_seconds"])
+        send.assert_not_called()
