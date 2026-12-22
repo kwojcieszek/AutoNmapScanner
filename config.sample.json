@@ -1,10 +1,10 @@
 {
   "smtp": {
-    "host": "smtp.radwag.com",
+    "host": "smtp.example.com",
     "port": 465,
     "security": "ssl",
-    "sender": "mailer@radwag.pl",
-    "username": "mailer@radwag.pl",
+    "sender": "mailer@example.com",
+    "username": "mailer@example.com",
     "password_env": "NMAP_SMTP_PASSWORD"
   },
   "scan_timeout_seconds": 1800
