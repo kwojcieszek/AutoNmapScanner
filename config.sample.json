@@ -1,4 +1,5 @@
 {
+  "admin_email": "admin@example.com",
   "smtp": {
     "host": "smtp.example.com",
     "port": 465,

@@ -35,7 +35,18 @@ For a DNS name, the monitor uses the first address returned by the operating sys
 
 Copy `config.sample.json` to `config.json` and set in it the SMTP host, port, sender and username. Choose `starttls` (usually port 587) or `ssl` (TLS from the start, usually port 465). If the server requires no authentication, set `username` to an empty string. The `password_env` setting names the environment variable containing the password. The `scan_timeout_seconds` setting limits how long Nmap can run per server.
 
+Set `admin_email` at the top level of `config.json` to the administrator's email address. The administrator receives a blind copy of every port alert and scan failure across all servers, unless already listed in that server's `recipients`. Older configurations without this field continue to notify only the server recipients.
+
 ## Run in PowerShell
+
+The default `--mode full` checks all 65,535 TCP ports. Use `--mode quick` to check only each server's `required_ports`. Quick scans skip servers with no required ports and cannot detect unexpected open ports. Both modes send alerts for missing required ports and scan failures.
+
+Choose one command to run a single scan.
+
+```powershell
+python scanner.py --mode quick
+python scanner.py --mode full
+```
 
 Use `--config` for SMTP and timeout settings and `--scan` for the server list. Both accept absolute paths or paths relative to the current working directory. If you omit either option, the script reads the corresponding file (`config.json` or `scan.json`) from its own directory.
 

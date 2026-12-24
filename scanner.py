@@ -60,6 +60,8 @@ def validate(config, servers):
             ):
                 raise ValueError(f"{host}: {key} must be a list of integers from 1 to 65535")
 
+    if "admin_email" in config and not valid_email(config["admin_email"]):
+        raise ValueError("Invalid email address in admin_email")
     smtp = config["smtp"]
     if smtp["security"] not in ("starttls", "ssl"):
         raise ValueError("smtp.security must be starttls or ssl")
@@ -74,7 +76,7 @@ def validate(config, servers):
         raise ValueError("scan_timeout_seconds must be a positive integer")
 
 
-def open_ports(xml):
+def open_ports(xml, required=None):
     root = ET.fromstring(xml)
     ports = root.find("./host/ports")
     if ports is None or root.find("./runstats/finished[@exit='success']") is None:
@@ -82,22 +84,28 @@ def open_ports(xml):
     entries = ports.findall("port")
     groups = ports.findall("extraports")
     count = len(entries) + sum(int(group.attrib["count"]) for group in groups)
-    if count != 65535 or any(group.get("state") == "open" for group in groups):
-        raise ValueError("Could not verify results for all TCP ports")
+    expected = 65535 if required is None else len(required)
+    if count != expected or any(group.get("state") == "open" for group in groups):
+        raise ValueError("Could not verify results for all requested TCP ports")
+    if required is not None:
+        reported = {int(port.attrib["portid"]) for port in entries}
+        if len(reported) != len(entries) or not reported <= required:
+            raise ValueError("Unexpected TCP port list in quick scan results")
     return {int(port.attrib["portid"]) for port in entries
             if port.find("state[@state='open']") is not None}
 
 
-def scan(host, timeout):
+def scan(host, timeout, required=None):
     address = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)[0][4][0]
-    args = ["nmap", "-sT", "-Pn", "-n", "-p-", "-oX", "-"]
+    ports = "-p-" if required is None else "-p" + ",".join(map(str, sorted(required)))
+    args = ["nmap", "-sT", "-Pn", "-n", ports, "-oX", "-"]
     if ":" in address:
         args.append("-6")
     result = subprocess.run([*args, address], capture_output=True, timeout=timeout)
     if result.returncode:
         raise ValueError(result.stderr.decode(errors="replace").strip() or
                          f"Nmap exited with code {result.returncode}")
-    return open_ports(result.stdout)
+    return open_ports(result.stdout, required)
 
 
 def format_ports(ports):
@@ -144,6 +152,9 @@ def send(config, server, title, detail):
         if not password:
             raise ValueError(f"Missing SMTP password in environment variable {smtp['password_env']}")
     message = build_message(smtp["sender"], server, title, detail)
+    admin = config.get("admin_email")
+    if admin and all(admin.casefold() != addr.casefold() for addr in server["recipients"]):
+        message["Bcc"] = admin
     context = ssl.create_default_context()
     if smtp["security"] == "ssl":
         client = smtplib.SMTP_SSL(smtp["host"], smtp["port"], timeout=30, context=context)
@@ -178,7 +189,8 @@ def port_alert(server, observed):
     )
 
 
-def main(dry_run=False, config_path=BASE / "config.json", scan_path=BASE / "scan.json"):
+def main(dry_run=False, config_path=BASE / "config.json", scan_path=BASE / "scan.json",
+         mode="full"):
     config = read_json(config_path)
     servers = read_json(scan_path)["servers"]
     validate(config, servers)
@@ -186,9 +198,13 @@ def main(dry_run=False, config_path=BASE / "config.json", scan_path=BASE / "scan
     failed = False
     for server in servers:
         host = server["host"]
-        print(f"Scanning {host}...", flush=True)
+        required = set(server.get("required_ports", [])) if mode == "quick" else None
+        if required is not None and not required:
+            print(f"{host}: quick scan skipped (no required TCP ports)")
+            continue
+        print(f"Scanning {host} ({mode})...", flush=True)
         try:
-            observed = scan(host, config["scan_timeout_seconds"])
+            observed = scan(host, config["scan_timeout_seconds"], required)
         except (OSError, ValueError, ET.ParseError, subprocess.TimeoutExpired, KeyError) as exc:
             failed = True
             title, detail = "Scan failed", str(exc)
@@ -198,6 +214,8 @@ def main(dry_run=False, config_path=BASE / "config.json", scan_path=BASE / "scan
                 print(f"{host}: no TCP port alerts")
                 continue
             title, detail = alert
+        if mode == "quick":
+            title = f"Quick scan - {title}"
         print(f"{host}: {title}: {detail}")
         has_alerts = True
         if not dry_run:
@@ -217,9 +235,13 @@ def cli(argv=None):
     parser.add_argument("--scan", type=Path, default=BASE / "scan.json", metavar="FILE",
                         help="Server list (default: scan.json beside the script)")
     parser.add_argument("--dry-run", action="store_true", help="Run the scan without sending email")
+    parser.add_argument("--mode", choices=("quick", "full"), default="full",
+                        help="Check required TCP ports only or all TCP ports (default: full)")
     args = parser.parse_args(argv)
     try:
-        return main(args.dry_run, args.config, args.scan)
+        return main(args.dry_run, args.config, args.scan, args.mode)
+    except KeyboardInterrupt:
+        return 130
     except (OSError, ValueError, TypeError, KeyError, smtplib.SMTPException) as error:
         print(f"Configuration or email delivery error: {error}", file=sys.stderr)
         return 2
