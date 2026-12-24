@@ -11,7 +11,7 @@ import ssl
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timezone
 from email.message import EmailMessage
 from html import escape
 from pathlib import Path
@@ -117,7 +117,7 @@ def build_message(sender, server, title, detail):
     required = set(server.get("required_ports", []))
     rows = [
         ("Server", host),
-        ("Scan time", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")),
+        ("Scan time", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")),
         ("Allowed TCP ports", format_ports(set(server["allowed_ports"]) | required)),
         ("Required TCP ports", format_ports(required)),
         (title, detail),

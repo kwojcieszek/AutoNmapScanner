@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import scanner
@@ -56,6 +57,14 @@ class AdminEmailTests(unittest.TestCase):
             "host": "localhost", "allowed_ports": [], "required_ports": [443],
             "recipients": ["ops@example.com"],
         }
+
+    @patch("scanner.datetime")
+    def test_scan_time_in_utc(self, clock):
+        clock.now.return_value = datetime(2026, 12, 24, 9, 5, 3, tzinfo=timezone.utc)
+        message = scanner.build_message("sender@example.com", self.server, "Scan failed", "timeout")
+        clock.now.assert_called_once_with(timezone.utc)
+        for subtype in ("plain", "html"):
+            self.assertIn("2026-12-24 09:05:03 UTC", message.get_body((subtype,)).get_content())
 
     def test_invalid_admin_email(self):
         self.config["admin_email"] = "invalid"
